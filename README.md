@@ -1,6 +1,6 @@
 # NeuraFlex-Ouroboros
 
-**Version 1.1.0**: a 52B-parameter looped Mixture-of-Experts language model architecture, plus a CPU-native variant that trains on a swarm of free machines. Built from scratch by Saptarshi Halder.
+**Version 1.2.0**: a 52B-parameter looped Mixture-of-Experts language model architecture, a CPU-native variant that trains on a swarm of free machines, and **Citadel**, a council of small models that works like a research swarm. Built from scratch by Saptarshi Halder.
 
 NeuraFlex started as a ~100K-parameter character-level transformer (preserved in [`legacy/v0.0.1`](legacy/v0.0.1)). v1 is a full redesign around one idea: **depth should be a runtime knob, not a fixed cost.**
 
@@ -20,6 +20,18 @@ Free CPUs have the opposite strengths of a GPU: few FLOPs, but plenty of RAM and
 
 On a 2-core CPU, the 577M-parameter `pocket` model trains at ~270 tok/s in ~5 GB RAM, about 9x faster than a same-size dense model, which wouldn't even fit in memory. Details, measurements, budgets and setup are in **[docs/CPU_HIVE.md](docs/CPU_HIVE.md)**.
 
+### Citadel: a council of small models
+
+Reasoning compresses into small models, knowledge doesn't, and verification composes. So Citadel splits the job:
+- **Reasoning:** many diverse 1–4B models, one per free machine, served through any OpenAI-compatible server.
+- **Knowledge:** one shared **Library** in RAM, instead of a copy inside every model.
+- **Verification:** each answer carries **certificates** (program checks, cross-family agreement, code tests written by other models) instead of just a vote.
+- **Review:** a **court** of reviewers from other model families attacks the leading answer, and refuted approaches go to a **graveyard** that later attempts avoid.
+- **Allocation:** a Thompson-sampling **market** sends compute to whichever models verifiably deliver.
+- **Learning:** settled questions train each model on the council's *residual* errors (**colony boosting**). **Round-to-Loop distillation** then folds the council's deliberation into a looped Ouroboros student, which rejoins the council.
+
+In a simulated colony with correlated errors, the council's decision logic beats compute-matched voting, 87.5% vs 53.3%. Real-model numbers come from `neuraflex.citadel.bench`. See **[docs/CITADEL.md](docs/CITADEL.md)**.
+
 | Preset | Total | Active / token (r=4) | Use |
 |---|---|---|---|
 | `debug` / `debug-pkm` | ~0.5M | — | CPU tests |
@@ -31,7 +43,7 @@ On a 2-core CPU, the 577M-parameter `pocket` model trains at ~270 tok/s in ~5 GB
 
 ```bash
 pip install -r requirements.txt
-python -m pytest tests            # 11 tests: cache consistency, exact mitosis, truncated BPTT, swarm merge, ...
+python -m pytest tests            # 25 tests: cache consistency, exact mitosis, swarm merge, council logic, ...
 python scripts/param_count.py 50b
 
 # CPU smoke test (byte-level)
@@ -47,6 +59,14 @@ python -m neuraflex.hive.coordinator run  --transport hub:YOU/neuraflex-hive    
 python -m neuraflex.hive.worker --transport hub:YOU/neuraflex-hive --worker-id kaggle-1 \
   --tokenizer HuggingFaceTB/SmolLM2-135M --data HuggingFaceFW/fineweb-edu --data-config sample-10BT
 python scripts/cpu_bench.py --preset pocket --compare-dense                          # measure your box
+```
+
+### Citadel council
+
+```bash
+python -m neuraflex.citadel.run   --config configs/citadel.example.json --kind math "..."
+python -m neuraflex.citadel.bench --config configs/citadel.example.json --tasks math500 --limit 200
+python scripts/citadel_sim.py                                   # simulated colony (decision logic only)
 ```
 
 ### Real training (GPU)
@@ -75,12 +95,15 @@ neuraflex/
   sparse.py    product-key micro-experts, hashed n-gram memory (CPU design point)
   data.py      sharded token streams
   hive/        swarm training: transport, row-sparse DiLoCo protocol, worker, coordinator
+  citadel/     council of small models: desk, certificates, court, market, library,
+               colony boosting, Round-to-Loop distillation, equal-compute benchmark
   model.py     Ouroboros model, cache, adaptive exit, MTP, generate
   muon.py      Muon + AdamW, row-wise sparse Adam for huge tables
   upcycle.py   expert mitosis / deepen
 train.py       FSDP2 training, distillation, WSD schedule
 generate.py    sampling with adaptive loops
-scripts/       param_count.py, cpu_bench.py
+configs/       citadel.example.json
+scripts/       param_count.py, cpu_bench.py, citadel_sim.py
 tests/         unit tests
 legacy/v0.0.1  original NeuraFlex
 ```

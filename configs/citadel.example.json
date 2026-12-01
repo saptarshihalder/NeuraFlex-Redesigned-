@@ -1,0 +1,24 @@
+{
+  "_comment": "Each member is any OpenAI-compatible server (llama.cpp llama-server, vLLM, Ollama /v1, LM Studio). One small model per free machine works well. 'family' = shared base model: members that share a base make the same mistakes, so group them.",
+  "members": [
+    {"type": "openai", "name": "qwen3.5-4b",           "family": "qwen",        "params_b": 4.0, "base_url": "http://localhost:8081/v1", "model": "qwen3.5-4b"},
+    {"type": "openai", "name": "phi-4-mini-reasoning", "family": "phi",         "params_b": 3.8, "base_url": "http://localhost:8082/v1", "model": "phi-4-mini-reasoning"},
+    {"type": "openai", "name": "vibethinker-3b",       "family": "qwen-coder",  "params_b": 3.0, "base_url": "http://localhost:8083/v1", "model": "vibethinker-3b"},
+    {"type": "openai", "name": "smollm3-3b",           "family": "smollm",      "params_b": 3.0, "base_url": "http://localhost:8084/v1", "model": "smollm3-3b"},
+    {"type": "openai", "name": "gemma-3-4b",           "family": "gemma",       "params_b": 4.0, "base_url": "http://localhost:8085/v1", "model": "gemma-3-4b"},
+    {"type": "openai", "name": "llama-3.2-1b",         "family": "llama",       "params_b": 1.2, "base_url": "http://localhost:8086/v1", "model": "llama-3.2-1b"}
+  ],
+  "citadel": {
+    "first_round": 3,
+    "per_round": 4,
+    "max_rounds": 3,
+    "redteam": 2,
+    "stop_confidence": 0.8,
+    "min_families": 2,
+    "max_tokens": 2048,
+    "temperature": 0.7,
+    "budget_gflops": null
+  },
+  "library": [],
+  "weights": null
+}

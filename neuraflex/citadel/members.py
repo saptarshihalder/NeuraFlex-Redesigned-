@@ -9,6 +9,11 @@
 
 `family` groups members that share a base model. Members of one family tend to make the
 same mistakes, so the council discounts agreement inside a family (see council.py).
+
+Specialists are first-class: `roles` (solve / review / tests) and `kinds` (math, qa, mcq,
+code) restrict what the market will ask a member to do, `prompt_style="raw"` sends only the
+bare problem (for lightly instruction-tuned models such as Limite 1B Violetto), and
+`max_tokens` / `temperature` override the council's sampling for that member.
 """
 from __future__ import annotations
 
@@ -34,10 +39,38 @@ def estimate_tokens(text: str) -> int:
 
 
 class Member:
+    ALL_ROLES = frozenset({"solve", "review", "tests"})
+
     def __init__(self, name: str, family: str, params_b: float):
         self.name, self.family, self.params_b = name, family, float(params_b)
         self.usage = Usage()
         self._lock = threading.Lock()
+        self.roles: frozenset = self.ALL_ROLES
+        self.kinds: frozenset | None = None       # None = every task kind
+        self.prompt_style = "full"                 # "full" | "raw"
+        self.max_tokens: int | None = None
+        self.temperature: float | None = None
+
+    def specialise(self, roles=None, kinds=None, prompt_style=None, max_tokens=None, temperature=None) -> "Member":
+        if roles is not None:
+            bad = set(roles) - self.ALL_ROLES
+            if bad:
+                raise ValueError(f"unknown roles {bad}; use {sorted(self.ALL_ROLES)}")
+            self.roles = frozenset(roles)
+        if kinds is not None:
+            self.kinds = frozenset(kinds)
+        if prompt_style is not None:
+            if prompt_style not in ("full", "raw"):
+                raise ValueError("prompt_style must be 'full' or 'raw'")
+            self.prompt_style = prompt_style
+        if max_tokens is not None:
+            self.max_tokens = int(max_tokens)
+        if temperature is not None:
+            self.temperature = float(temperature)
+        return self
+
+    def can(self, role: str | None = None, kind: str | None = None) -> bool:
+        return (role is None or role in self.roles) and (kind is None or self.kinds is None or kind in self.kinds)
 
     def generate(self, prompt: str, n: int = 1, temperature: float = 0.7, max_tokens: int = 768) -> list[str]:
         raise NotImplementedError
@@ -114,10 +147,11 @@ class HFMember(Member):
     """A Hugging Face transformers causal LM, run in-process."""
 
     def __init__(self, name, family, model_id, params_b: float | None = None, device: str = "cpu",
-                 dtype: str = "auto", chat: bool = True):
+                 dtype: str = "auto", chat: bool = True, trust_remote_code: bool = False):
         from transformers import AutoModelForCausalLM, AutoTokenizer
-        self.tok = AutoTokenizer.from_pretrained(model_id)
-        self.model = AutoModelForCausalLM.from_pretrained(model_id, torch_dtype=dtype).to(device).eval()
+        self.tok = AutoTokenizer.from_pretrained(model_id, trust_remote_code=trust_remote_code)
+        self.model = AutoModelForCausalLM.from_pretrained(model_id, torch_dtype=dtype,
+                                                          trust_remote_code=trust_remote_code).to(device).eval()
         n = sum(p.numel() for p in self.model.parameters()) / 1e9
         super().__init__(name, family, params_b or n)
         self.device, self.chat = device, chat
@@ -166,8 +200,14 @@ class NeuraFlexMember(Member):
 
 
 def build_member(spec: dict) -> Member:
-    """Factory used by JSON configs: {"type": "openai"|"hf"|"neuraflex", ...}."""
-    spec = dict(spec)
+    """Factory used by JSON configs: {"type": "openai"|"hf"|"neuraflex", ...}.
+    Optional specialisation keys for any type: roles, kinds, prompt_style, max_tokens, temperature."""
+    spec = {k: v for k, v in spec.items() if not k.startswith("_")}
+    special = {k: spec.pop(k) for k in ("roles", "kinds", "prompt_style", "max_tokens", "temperature") if k in spec}
+    return _build(spec).specialise(**special)
+
+
+def _build(spec: dict) -> Member:
     kind = spec.pop("type")
     if kind == "openai":
         return OpenAIMember(spec.pop("name"), spec.pop("family"), spec.pop("params_b"), spec.pop("base_url"), **spec)

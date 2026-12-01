@@ -1,6 +1,9 @@
 {
-  "_comment": "Each member is any OpenAI-compatible server (llama.cpp llama-server, vLLM, Ollama /v1, LM Studio). One small model per free machine works well. 'family' = shared base model: members that share a base make the same mistakes, so group them.",
+  "_comment": "Each member is any OpenAI-compatible server (llama.cpp llama-server, vLLM, Ollama /v1, LM Studio). One small model per free machine works well. 'family' = shared base model: members that share a base make the same mistakes, so group them. Optional per-member keys: roles (solve/review/tests), kinds (math/qa/mcq/code), prompt_style (full/raw), max_tokens, temperature.",
   "members": [
+    {"type": "openai", "name": "limite-1b-violetto",   "family": "paradigma",   "params_b": 1.0, "base_url": "http://localhost:8000/v1", "model": "paradigma-inc/limite-1b-violetto",
+     "roles": ["solve"], "kinds": ["math"], "prompt_style": "raw", "max_tokens": 16384,
+     "_comment": "Paradigma's 1B math specialist, trained from scratch (an independent family). Single-turn math only: it gets the bare problem, boxes its answer, and is never asked to review or write tests. Serve with Paradigma's vLLM plugin (github.com/paradigma-inc/limite-violetto); no GGUF/llama.cpp build."},
     {"type": "openai", "name": "qwen3.5-4b",           "family": "qwen",        "params_b": 4.0, "base_url": "http://localhost:8081/v1", "model": "qwen3.5-4b"},
     {"type": "openai", "name": "phi-4-mini-reasoning", "family": "phi",         "params_b": 3.8, "base_url": "http://localhost:8082/v1", "model": "phi-4-mini-reasoning"},
     {"type": "openai", "name": "vibethinker-3b",       "family": "qwen-coder",  "params_b": 3.0, "base_url": "http://localhost:8083/v1", "model": "vibethinker-3b"},

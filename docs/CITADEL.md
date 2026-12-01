@@ -92,6 +92,23 @@ The council improves its answer round by round; Ouroboros improves its hidden st
 
 This is amplification → distillation, as in AlphaZero (search improves the policy; the policy absorbs the search). The student rejoins the council as a member (`NeuraFlexMember`), and an open-weights looped transformer reaching the efficiency frontier in Nov 2026 suggests the student architecture is viable.
 
+### 2.11 Specialist members (example: Limite 1B Violetto)
+Members can be restricted by **role** (solve / review / tests) and **task kind** (math / qa / mcq / code), given a **raw prompt style** (only the bare problem plus "put your final answer within \boxed{}"), and their own `max_tokens` and `temperature`. The market never asks a specialist to do anything else.
+
+**Limite 1B Violetto** (Paradigma, Rome, September 2026) is the first specialist in the example config:
+- **What it is:** a dense 1B model trained **from scratch** on under 300B curated tokens, with a 131k context. The weights, the base model and the vLLM serving code are Apache-2.0.
+- **Why it fits:** Paradigma built it to solve hard maths fast enough for repeated use inside multi-agent research systems, which is exactly a council member's job.
+- **Vendor-reported scores:** AIME 2026 94.0%, HMMT Feb 2026 83.6%, BeyondAIME 74.3%, AIME 2025 90.2%. These are self-reported, and evaluation setups differ; validate them with `bench.py`.
+- **Limits:** it handles single-turn maths only. It is lightly instruction-tuned and tends to reinterpret any input as a maths problem.
+
+**How the council uses it:**
+- `roles: ["solve"]`, `kinds: ["math"]`, `prompt_style: "raw"`, `max_tokens: 16384`, because competition maths produces long chains of thought.
+- It never sits on the court or writes tests, and every round it makes a fresh, independent attempt instead of reading the desk.
+- **Division of labour:** the specialist proposes; generalist members from other families audit its answer in the court, recomputing with programs. A strong proposer plus program-checking auditors is the pattern the council is built for.
+- **Diversity value:** because it is not distilled from the Qwen/Llama lineages, its mistakes should correlate less with the other members'. This is worth more to the council than a 4B model from an existing family. Verify it by measuring error correlation.
+- **Serving:** Paradigma's custom vLLM plugin (`github.com/paradigma-inc/limite-violetto`; the quickstart targets Linux x86-64 with an NVIDIA GPU and a CUDA-13-compatible driver). It reportedly uses under 2 GB of VRAM. There is no GGUF, so no llama.cpp. On CPU, use `{"type": "hf", "model_id": "paradigma-inc/limite-1b-violetto", "trust_remote_code": true, ...}`; it works but is slow for long reasoning.
+- **Benchmark against it:** `--modes single:limite-1b-violetto,citadel,vote:limite-1b-violetto`. On maths, the council must beat **Violetto sampled at equal compute**, or it isn't paying for itself.
+
 ## 3. The flywheel
 
 ```
@@ -114,13 +131,14 @@ For verifiable domains no labels are needed: certificates and courts supply the 
 
 ## 5. Status and evidence
 
-**Built and tested (14 tests):**
+**Built and tested (18 tests):**
 - answer extraction for math, multiple choice, code, verdicts and reasoning-model `<think>` blocks;
 - the sandbox (timeouts, memory caps);
 - certificates with trivial-program detection, and fitted certificate weights;
 - CodeT selection, MinHash tabu, the market, the Library, the council (math, short-answer, multiple-choice and code paths, budgets, the court);
 - an OpenAI-compatible member tested against a mock server (including servers that ignore `n`);
-- boosting, and Round-to-Loop distillation on a tiny NeuraFlex model that then joins the council.
+- boosting, and Round-to-Loop distillation on a tiny NeuraFlex model that then joins the council;
+- specialist members: role and task-kind routing, raw prompts, per-member token budgets (a simulated Violetto-like member is used for math solving only and never reviews).
 
 **Simulation (decision logic only, not real models).** `scripts/citadel_sim.py` uses 6 members in 4 families; the biggest family (3 members) shares one wrong answer, and its errors are 70% correlated. Reviewers are right 60–70% of the time. Voting is matched to the council's compute:
 
@@ -138,6 +156,9 @@ This shows the machinery does what it is designed to do in the regime it targets
 # 1. serve members (one per machine, or several ports on one box), e.g. llama.cpp:
 llama-server -m qwen3.5-4b-q4_k_m.gguf --port 8081 &
 llama-server -m phi-4-mini-reasoning-q4_k_m.gguf --port 8082 &
+#    Limite 1B Violetto needs Paradigma's vLLM plugin (NVIDIA GPU; see its quickstart):
+#    git clone https://github.com/paradigma-inc/limite-violetto && cd limite-violetto && uv sync --locked
+#    then start its vLLM server on port 8000 as the quickstart describes
 #    ... edit configs/citadel.example.json to match
 
 # 2. ask one question
@@ -145,7 +166,7 @@ python -m neuraflex.citadel.run --config configs/citadel.example.json --kind mat
 
 # 3. benchmark at equal compute (single vs compute-matched vote vs citadel) and fit certificate weights
 python -m neuraflex.citadel.bench --config configs/citadel.example.json --tasks math500 --limit 200 \
-    --fit-weights weights.json
+    --modes single,single:limite-1b-violetto,citadel,vote,vote:limite-1b-violetto --fit-weights weights.json
 
 # 4. close the loop
 #    boosting.assign(records, members) -> per-member SFT JSONL; distill.build_examples + distill_epoch -> Ouroboros
@@ -172,4 +193,4 @@ python -m neuraflex.citadel.bench --config configs/citadel.example.json --tasks 
 - **Contamination.** Small models may have seen benchmark problems; prefer fresh sets (e.g. AIME 2026, recent LiveCodeBench).
 
 ## References
-Xu et al. 2026 (VibeThinker-3B) · Snell et al. 2025 (compute-optimal test-time scaling) · Liu et al. 2025 (Can 1B surpass 405B?) · Guan et al. 2025 (rStar-Math) · Chen et al. 2023 (CodeT) · Fu et al. 2026 (Cache-to-Cache) · Latent Cache Flow 2026 · Li et al. 2024 (More Agents Is All You Need) · Wang et al. 2024 (Mixture-of-Agents) · Du et al. 2023 (multi-agent debate) · Freund & Schapire 1997 (AdaBoost) · Silver et al. 2017 (AlphaZero) · Lample et al. 2019 (product-key memory)
+Paradigma 2026 (Limite 1B Violetto) · Xu et al. 2026 (VibeThinker-3B) · Snell et al. 2025 (compute-optimal test-time scaling) · Liu et al. 2025 (Can 1B surpass 405B?) · Guan et al. 2025 (rStar-Math) · Chen et al. 2023 (CodeT) · Fu et al. 2026 (Cache-to-Cache) · Latent Cache Flow 2026 · Li et al. 2024 (More Agents Is All You Need) · Wang et al. 2024 (Mixture-of-Agents) · Du et al. 2023 (multi-agent debate) · Freund & Schapire 1997 (AdaBoost) · Silver et al. 2017 (AlphaZero) · Lample et al. 2019 (product-key memory)

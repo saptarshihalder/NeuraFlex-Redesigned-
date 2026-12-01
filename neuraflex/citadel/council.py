@@ -27,7 +27,7 @@ from .desk import Candidate, Desk
 from .library import Library
 from .market import Market
 from .members import Member, estimate_tokens
-from .prompts import REDTEAM, REVISE_CODE, SOLVE_CODE, TESTGEN, solve_prompt
+from .prompts import REDTEAM, REVISE_CODE, SOLVE_CODE, TESTGEN, raw_prompt, solve_prompt
 from .verify import Weights, certify, codet_rank, reliability, run_tests
 
 
@@ -89,10 +89,13 @@ class Citadel:
     def _calls(self) -> int:
         return sum(m.usage.calls for m in self.members)
 
+    def _max_tokens(self, m: Member) -> int:
+        return m.max_tokens or self.cfg.max_tokens
+
     def _affordable(self, m: Member, prompt: str, n: int, start: float) -> int:
         if self.cfg.budget_gflops is None:
             return n
-        per = m.gflops(estimate_tokens(prompt) + self.cfg.max_tokens // 2)
+        per = m.gflops(estimate_tokens(prompt) + self._max_tokens(m) // 2)
         left = self.cfg.budget_gflops - (self._total() - start)
         return max(0, min(n, int(left // max(per, 1e-9))))
 
@@ -111,7 +114,8 @@ class Citadel:
             for i in idxs:
                 m, p, n = sized[i]
                 try:
-                    results[i] = m.generate(p, n=n, temperature=temp, max_tokens=self.cfg.max_tokens)
+                    t = temp if m.temperature is None else m.temperature
+                    results[i] = m.generate(p, n=n, temperature=t, max_tokens=self._max_tokens(m))
                 except Exception as e:  # a dead server must not kill the council
                     desk.post("error", member=m.name, error=f"{type(e).__name__}: {e}"[:300])
 
@@ -169,7 +173,10 @@ class Citadel:
         return self._solve_answer(question, desk, kind, domain or kind, choices)
 
     def _gather(self, desk, members, prompt, kind, cand_kind, round_, start, n_choices):
-        jobs = [(m, prompt, n) for m, n in _count(members)]
+        """`prompt` is the full council prompt; members with prompt_style="raw" get the bare
+        problem instead (single-turn specialists: a fresh independent attempt every round)."""
+        raw = raw_prompt(desk.question, kind)
+        jobs = [(m, raw if (m.prompt_style == "raw" and raw) else prompt, n) for m, n in _count(members)]
         outs = self._ask_many(jobs, desk, start)
         for (m, _, _), texts in zip(jobs, outs):
             for t in texts:
@@ -187,7 +194,8 @@ class Citadel:
         notes = self.library.notes(question, cfg.library_k) if self.library and kind in cfg.use_library_for else ""
         n_choices = len(choices) if choices else 4
 
-        self._gather(desk, self.market.pick(domain, cfg.first_round), solve_prompt(question, kind, notes, choices),
+        self._gather(desk, self.market.pick(domain, cfg.first_round, role="solve", kind=kind),
+                     solve_prompt(question, kind, notes, choices),
                      kind, "solve", 1, start, n_choices)
         P, conf, top = self.posterior(desk)
         desk.post("round_end", round=1, top=top, confidence=round(conf, 4))
@@ -197,7 +205,7 @@ class Citadel:
             for ans in [a for a, _ in sorted(P.items(), key=lambda kv: -kv[1])[:cfg.redteam_top]]:
                 self._court(desk, question, kind, domain, ans, r, start, n_choices)
             brief = desk.brief()
-            self._gather(desk, self.market.pick(domain, cfg.per_round),
+            self._gather(desk, self.market.pick(domain, cfg.per_round, role="solve", kind=kind),
                          solve_prompt(question, kind, notes, choices, brief=brief), kind, "revise", r, start, n_choices)
             P, conf, top = self.posterior(desk)
             desk.post("round_end", round=r, top=top, confidence=round(conf, 4))
@@ -211,7 +219,8 @@ class Citadel:
         if not cands:
             return
         best = max(cands, key=lambda c: c.reliability)
-        judges = self.market.pick(f"{domain}:review", self.cfg.redteam, exclude_families=desk.families_for(ans))
+        judges = self.market.pick(f"{domain}:review", self.cfg.redteam, exclude_families=desk.families_for(ans),
+                                  role="review", kind=kind)
         prompt = REDTEAM.format(question=question, solution=best.text[-3000:], answer=ans)
         outs = self._ask_many([(j, prompt, n) for j, n in _count(judges)], desk, start, temperature=0.3)
         for (j, _), texts in zip(_count(judges), outs):
@@ -263,9 +272,10 @@ class Citadel:
         clusters, conf = [], 0.0
         while r < cfg.max_rounds and self._has_budget(start):
             r += 1
-            solvers = self.market.pick(domain, cfg.first_round if r == 1 else cfg.per_round)
+            solvers = self.market.pick(domain, cfg.first_round if r == 1 else cfg.per_round, role="solve", kind="code")
             fams = {m.family for m in solvers}
-            testers = self.market.pick(f"{domain}:tests", max(1, cfg.redteam), exclude_families=fams)
+            testers = self.market.pick(f"{domain}:tests", max(1, cfg.redteam), exclude_families=fams,
+                                       role="tests", kind="code")
             sp = SOLVE_CODE.format(question=question) if r == 1 else REVISE_CODE.format(question=question, failures=failures)
             tp = TESTGEN.format(n=cfg.code_tests_per_member, entry=entry, question=question)
             sj, tj = _count(solvers), _count(testers)

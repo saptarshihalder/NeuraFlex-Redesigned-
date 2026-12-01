@@ -205,3 +205,81 @@ def test_fit_weights_learns_that_cross_modal_matters():
               [(bad, "solve", False)] * 40 + [(bad, "solve", True)] * 5
     w = fit_weights(samples)
     assert reliability(good, "solve", w) > 0.8 > 0.2 > reliability(bad, "solve", w)
+
+
+# ----------------------------------------------------------------------------- specialists
+class _Recording(ScriptedMember):
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self.prompts, self.max_tokens_seen = [], []
+
+    def generate(self, prompt, n=1, temperature=0.7, max_tokens=768):
+        self.prompts.append(prompt)
+        self.max_tokens_seen.append(max_tokens)
+        return super().generate(prompt, n, temperature, max_tokens)
+
+
+def _violetto_like(seed=0):
+    """A single-turn math specialist: answers in \\boxed{}, writes no programs, follows no format."""
+    import re as _re
+
+    def policy(prompt, rng):
+        m = _re.search(r"Compute (\d+) \* (\d+) \+ (\d+)\.", prompt)
+        if not m:                                   # reinterprets anything as a math problem
+            return "Let us treat this as a math problem... \\boxed{0}"
+        a, b, c = map(int, m.groups())
+        ans = a * b + c if rng.random() < 0.9 else a * b - c
+        return f"We compute the product, then add.\nSo the result is \\boxed{{{ans}}}."
+    return _Recording("limite-1b-violetto", "paradigma", 1.0, policy, seed=seed).specialise(
+        roles={"solve"}, kinds={"math"}, prompt_style="raw", max_tokens=4096)
+
+
+def test_market_respects_roles_and_kinds():
+    v = _violetto_like()
+    gen = make_colony(0)[3]
+    mk = Market([v, gen], seed=0)
+    assert all(m is gen for m in mk.pick("math:review", 6, role="review", kind="math"))
+    assert all(m is gen for m in mk.pick("qa", 6, role="solve", kind="qa"))
+    assert v in mk.pick("math", 6, role="solve", kind="math")
+    only = Market([v], seed=0)                       # nobody qualified: degrade, never crash
+    assert only.pick("math:review", 2, role="review", kind="math") == [v, v]
+
+
+def test_specialist_gets_raw_prompts_and_never_reviews():
+    v = _violetto_like()
+    members = make_colony(0) + [v]
+    council = Citadel(members, CitadelConfig(max_tokens=64))
+    rng = random.Random(5)
+    tasks = [make_task(rng) for _ in range(25)]
+    acc = sum(council.solve(q).answer == str(t) for q, t in tasks) / len(tasks)
+    assert v.prompts, "the market should use the specialist on math"
+    for p in v.prompts:
+        assert "\\boxed{}" in p and "Python" not in p and "Proposed answer" not in p and "Attempts so far" not in p
+    assert set(v.max_tokens_seen) == {4096}
+    n_before = len(v.prompts)
+    council.solve("What is the capital of Italy?", kind="qa")
+    assert len(v.prompts) == n_before                 # math-only specialist stays out of QA
+    base = Citadel(make_colony(0), CitadelConfig(max_tokens=64))
+    base_acc = sum(base.solve(q).answer == str(t) for q, t in tasks) / len(tasks)
+    assert acc >= base_acc
+
+
+def test_build_member_specialisation_keys():
+    from neuraflex.citadel.members import build_member
+    m = build_member({"type": "openai", "name": "limite-1b-violetto", "family": "paradigma", "params_b": 1.0,
+                      "base_url": "http://localhost:8000/v1", "model": "paradigma-inc/limite-1b-violetto",
+                      "roles": ["solve"], "kinds": ["math"], "prompt_style": "raw", "max_tokens": 16384,
+                      "_comment": "ignored"})
+    assert m.roles == {"solve"} and m.kinds == {"math"} and m.prompt_style == "raw" and m.max_tokens == 16384
+    assert m.can("solve", "math") and not m.can("review", "math") and not m.can("solve", "code")
+    import pytest
+    with pytest.raises(ValueError):
+        m.specialise(roles={"judge"})
+
+
+def test_bench_uses_raw_prompt_for_specialist():
+    from neuraflex.citadel.bench import run_vote as rv
+    v = _violetto_like()
+    q, t = make_task(random.Random(9))
+    rv([v], {"question": q, "kind": "math"}, 3, 64)
+    assert len(v.prompts) == 3 and all(p.startswith(q) for p in v.prompts)

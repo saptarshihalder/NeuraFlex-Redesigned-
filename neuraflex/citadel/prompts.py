@@ -88,6 +88,16 @@ Do not implement the function. Include edge cases. Output only the asserts in on
 {question}"""
 
 
+RAW_MATH = """{question}
+
+Please reason step by step, and put your final answer within \\boxed{{}}."""
+
+
+def raw_prompt(question: str, kind: str) -> str | None:
+    """Bare-problem prompt for lightly instruction-tuned specialists (None: no raw form)."""
+    return RAW_MATH.format(question=question) if kind == "math" else None
+
+
 def format_choices(choices: list[str]) -> str:
     return "\n".join(f"{'ABCDEFGHIJ'[i]}. {c}" for i, c in enumerate(choices))
 

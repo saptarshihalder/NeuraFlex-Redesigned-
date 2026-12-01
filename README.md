@@ -28,6 +28,7 @@ Reasoning compresses into small models, knowledge doesn't, and verification comp
 - **Verification:** each answer carries **certificates** (program checks, cross-family agreement, code tests written by other models) instead of just a vote.
 - **Review:** a **court** of reviewers from other model families attacks the leading answer, and refuted approaches go to a **graveyard** that later attempts avoid.
 - **Allocation:** a Thompson-sampling **market** sends compute to whichever models verifiably deliver.
+- **Specialists:** members can be limited by role and task. The example council includes **Limite 1B Violetto**, Paradigma's from-scratch 1B maths model: it only solves maths, gets bare problems, and has its answers audited by generalists from other model families.
 - **Learning:** settled questions train each model on the council's *residual* errors (**colony boosting**). **Round-to-Loop distillation** then folds the council's deliberation into a looped Ouroboros student, which rejoins the council.
 
 In a simulated colony with correlated errors, the council's decision logic beats compute-matched voting, 87.5% vs 53.3%. Real-model numbers come from `neuraflex.citadel.bench`. See **[docs/CITADEL.md](docs/CITADEL.md)**.
@@ -43,7 +44,7 @@ In a simulated colony with correlated errors, the council's decision logic beats
 
 ```bash
 pip install -r requirements.txt
-python -m pytest tests            # 25 tests: cache consistency, exact mitosis, swarm merge, council logic, ...
+python -m pytest tests            # 29 tests: cache consistency, exact mitosis, swarm merge, council logic, ...
 python scripts/param_count.py 50b
 
 # CPU smoke test (byte-level)

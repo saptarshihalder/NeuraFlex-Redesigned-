@@ -25,10 +25,13 @@ class Market:
         self.rng = random.Random(seed)
         self.ab: dict[tuple[str, str], list[float]] = defaultdict(lambda: list(self.prior))
 
-    def pick(self, domain: str, k: int, exclude_families: set[str] | None = None) -> list[Member]:
-        pool = [m for m in self.members if not exclude_families or m.family not in exclude_families]
-        if not pool:
-            pool = list(self.members)
+    def pick(self, domain: str, k: int, exclude_families: set[str] | None = None,
+             role: str | None = None, kind: str | None = None) -> list[Member]:
+        """k members for `role` on a `kind` of task. Specialists are only asked to do what
+        they are configured for; family exclusion is dropped before role/kind limits are."""
+        able = [m for m in self.members if m.can(role, kind)] or [m for m in self.members if m.can(role)] \
+            or list(self.members)
+        pool = [m for m in able if not exclude_families or m.family not in exclude_families] or able
         n_fams = len({m.family for m in pool})
         cap = k if n_fams <= 1 else max(1, math.ceil(k * self.max_share))
         chosen: list[Member] = []
